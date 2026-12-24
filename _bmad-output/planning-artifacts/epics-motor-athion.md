@@ -65,7 +65,7 @@ primeiro; não exige C++)
 
 **Configuração e conexão**
 
-- FR6: O usuário configura o endereço do Athion (padrão `http://127.0.0.1:8000`, o mesmo do Polyvox).
+- FR6: O usuário configura o endereço do Athion (padrão `http://127.0.0.1:8010`, o gateway — D12).
 - FR7: O token do satélite `kdenlive`, gerado no Observatório do Athion, fica no Keychain do macOS; nunca em
   arquivo de configuração em texto.
 - FR8: Um botão "Testar conexão" informa se o Athion responde, se o token vale e qual faixa de contrato ele anuncia.
@@ -189,6 +189,17 @@ O usuário escolhe o motor Athion em Configurações › Plugins; legendas autom
 transcrever pelo Athion, sem torch nem modelos no Mac, com teste de conexão e mensagem clara quando o Athion não
 responde. O corte da edição por texto é por frase (NFR9).
 **FRs covered:** FR1, FR2, FR3, FR4, FR5, FR6, FR7, FR8, FR9, FR10
+
+#### Decisões do agente 🤖
+
+- **D10 — montar o KDE Craft em ~/CraftRoot e compilar o Kdenlive antes da 2.1; o épico só fecha com build e ctest verdes** (24/12/2026)
+  - Alternativas descartadas: montar o Craft antes; só o Python agora (C++ numa change futura); C++ sem compilar
+  - Motivo: resposta do dono (24/12/2026): único caminho que fecha o épico; o R4 (else esquecido) só se prova compilando
+  - Caminho de volta: `comando: rm -rf ~/CraftRoot`
+- **D12 — o endereço padrão do motor Athion é http://127.0.0.1:8010 (não 8000), como o cliente da 1.1** (24/12/2026)
+  - Alternativas descartadas: 8010 do gateway; 8000 do texto original
+  - Motivo: D2 do dono (usar o que os outros satélites usam = gateway 8010); o RF6/RN3 com 8000 contradizia a 1.1
+  - Caminho de volta: `git checkout 7dacfa5c8f -- _bmad-output/planning-artifacts/epics-motor-athion.md`
 
 ### Epic 3: Tradução de legendas por LLM, pelo Athion
 O usuário traduz as legendas geradas para outro idioma por um LLM pedido ao Athion, como alternativa ao Seamless
@@ -672,7 +683,7 @@ Vosk e Whisper locais funcionando como hoje.
 
 **Configuração**
 - RF1: Configurações › Plugins oferece o motor **Athion** ao lado de Vosk e Whisper.
-- RF6: o usuário configura o endereço do Athion (padrão `http://127.0.0.1:8000`).
+- RF6: o usuário configura o endereço do Athion (padrão `http://127.0.0.1:8010`, o gateway — D12).
 - RF7: o token do `kdenlive` é lido do Keychain (gravado pelo comando do Épico 1); nunca aparece na tela.
 - RF8: "Testar conexão" informa se o Athion responde, se o token vale e a faixa de contrato anunciada.
 - RF10: o motor Athion não exige torch nem modelos locais.
@@ -754,8 +765,9 @@ satélite `kdenlive`) e no log do diálogo de legendas.
 | Épico no BusinessMap | não criado (só sob pedido) |
 | Origem | levantamento técnico de 23/12/2026; RF1–RF10 deste documento |
 | Documentos de apoio | `dev-docs/architecture.md`; `../WB-Athion/Polyvox/engine/polyvox_engine/athion_v2.py` (o transcritor V2 como molde) |
-| Change do OpenSpec | — (nasce no `/athion:flow-create`) |
-| Situação | em planejamento |
+| Change do OpenSpec | 2.1, 2.2 e 2.3: `o-kdenlive-transcreve-pelo-athion` — ✅ arquivada em 2026-12-24 (`openspec/changes/archive/2026-12-24-o-kdenlive-transcreve-pelo-athion/`) |
+| Test design | `_bmad-output/test-artifacts/test-design-epic-2.md` |
+| Situação | ✅ concluído em 2026-12-24 |
 | Card no WB | #2802 · `01a2a4a9-94ee-72e8-8754-fea729d65c2d` (quadro `01a12cdf-b9ab-7390-9179-f02984fc5eac`, Projetos Dashboard) |
 
 ### Story 2.1: Escolher o motor Athion nas Configurações
@@ -775,7 +787,7 @@ motor exige o valor novo, a página dele na tela e a revisão desses pontos para
 - RN1: `speechEngine` aceita `athion` além de `whisper` e `vosk`; o enum ganha `EngineAthion`.
 - RN2: todo ponto que escolhe o motor trata os três valores explicitamente; valor desconhecido cai no Whisper (o
   padrão do `kcfg`), nunca no Athion.
-- RN3: a página do Athion mostra o endereço (`athionAddress`, padrão `http://127.0.0.1:8000`) e o botão "Testar
+- RN3: a página do Athion mostra o endereço (`athionAddress`, padrão `http://127.0.0.1:8010` — D12) e o botão "Testar
   conexão"; não mostra campo de token.
 - RN4: "Testar conexão" roda `testar_conexao.py` fora da thread da interface e mostra um de: "Athion ok — contrato
   X.Y a Z.W", "o Athion não respondeu em <endereço>", "o token do Kdenlive não foi aceito", "o Athion anuncia contrato
@@ -810,7 +822,11 @@ motor exige o valor novo, a página dele na tela e a revisão desses pontos para
 
 #### Cenários de teste 🧪
 
-A preencher pelo `/athion:flow-test-design`.
+De `_bmad-output/test-artifacts/test-design-epic-2.md` (rastreio completo lá; cada um aponta a RN ou o critério de origem).
+
+- **P0:** 2.1-UNIT-001 (`fromSetting` com os três valores e um desconhecido, que cai no Whisper); 2.1-UNIT-002 (`createSpeechToText` devolve a subclasse certa); 2.1-UNIT-003 (`athion-venv`, sem torch, idiomas em ISO); 2.1-INT-001 e 2.1-INT-002 (`testar_conexao.py` com o Athion no ar e fora do ar).
+- **P1:** 2.1-UNIT-004 (endereço padrão 8010, D12); 2.1-INT-003 (sem token / token recusado, sem vazar); 2.1-INT-004 (contrato < 2.3); 2.1-MAN-001 e 2.1-MAN-002 (tela e `kdenliverc` antigo, no Kdenlive compilado).
+- **Risco:** TECH-1/R4 (score 6), TECH-2/R6.
 
 #### Onde mexer 🔧
 
@@ -829,6 +845,13 @@ A preencher pelo `/athion:flow-test-design`.
 - **Bloqueia:** 2.2, 2.3.
 - **Decisão pendente:** nenhuma.
 
+#### Decisões do agente 🤖
+
+- **D13 — speechEngine vazio vira Vosk (o valor que o Kdenlive grava hoje para o Vosk, pluginssettings.cpp:940-944); desconhecido segue Whisper; a tela passa a gravar 'vosk'** (24/12/2026)
+  - Alternativas descartadas: vazio vira Whisper, como dizia a spec (quem usa Vosk passaria a Whisper sem aviso); vazio vira Vosk (compatível com o kdenliverc atual)
+  - Motivo: a spec partiu de premissa errada: o applySettings grava QString() para o Vosk; o Migration Plan do design exige que o kdenliverc antigo continue igual
+  - Caminho de volta: `git checkout 7dacfa5c8f -- src/definitions.cpp`
+
 #### Rastreabilidade 🧭
 
 | Campo | Valor |
@@ -836,7 +859,7 @@ A preencher pelo `/athion:flow-test-design`.
 | Épico | Epic 2 — Legendas e edição por texto pelo Athion |
 | Requisitos | RF1, RF6, RF7, RF8, RF9 (teste de conexão), RF10; NFR1, NFR3, NFR6, NFR7 |
 | Risco | R4, R6 |
-| Change do OpenSpec | — |
+| Change do OpenSpec | `o-kdenlive-transcreve-pelo-athion` — ✅ arquivada em 2026-12-24 (`openspec/changes/archive/2026-12-24-o-kdenlive-transcreve-pelo-athion/`) |
 | Card no board | `_bmad-output/planning-artifacts/epics-motor-athion.md · Epic 2 · Story 2.1` |
 | Card no WB | #2803 · `01a2a4a9-9810-7520-bcb6-61b22f57c178` (quadro `01a12cdf-b9ab-7390-9179-f02984fc5eac`, Projetos Dashboard) |
 
@@ -887,7 +910,12 @@ stdout. O Athion transcreve pela habilidade `transcribe` e manda eventos de prog
 
 #### Cenários de teste 🧪
 
-A preencher pelo `/athion:flow-test-design`.
+De `_bmad-output/test-artifacts/test-design-epic-2.md` (rastreio completo lá; cada um aponta a RN ou o critério de origem).
+
+- **P0:** 2.2-UNIT-001 (`verbose_json` → `.srt`); 2.2-UNIT-002 (`NN%|` para o leitor atual); 2.2-UNIT-004 (token-sentinela); 2.2-INT-001 (fluxo feliz por subprocesso, perfil com `transcribe`); 2.2-INT-002 (fora do ar).
+- **P1:** 2.2-UNIT-003 (idioma ISO, D11); 2.2-INT-003 (erro ou recusa liberam o artefato); 2.2-INT-005 (liga a instância `vllm-whisper-large-v3-turbo` no Spark); 2.2-E2E-001 (smoke real e o tempo da NFR4).
+- **P2:** 2.2-UNIT-005 (`max_line_width`); 2.2-MAN-001 (legendas na trilha).
+- **Risco:** SEC-2/R7 e SEC-1 (score 6), OPS-1, DATA-1, PERF-1.
 
 #### Onde mexer 🔧
 
@@ -904,7 +932,18 @@ A preencher pelo `/athion:flow-test-design`.
 
 - **Depende de:** 2.1; perfil `kdenlive` com `transcribe`.
 - **Bloqueia:** Épico 3.
-- **Decisão pendente:** formato do idioma que o Athion espera (nome ou código) — conferir no primeiro teste.
+- **Decisão pendente:** nenhuma — resolvida em D11 (código ISO 639-1; "detectar" vai vazio).
+
+#### Decisões do agente 🤖
+
+- **D11 — o idioma vai ao Athion como código ISO 639-1 (Portuguese → pt); 'detectar' vai vazio** (24/12/2026)
+  - Alternativas descartadas: código ISO 639-1; nome em inglês
+  - Motivo: resposta do dono; evidência: athion/packs/audio/provider.py:367 repassa language ao servidor OpenAI-compatível (vLLM Whisper aceita ISO 639-1)
+  - Caminho de volta: `git checkout 7dacfa5c8f -- _bmad-output/planning-artifacts/epics-motor-athion.md`
+- **D14 — o transcribe vai com model='mlx_whisper' (o backend que o Athion manda ao Spark), não null** (24/12/2026)
+  - Alternativas descartadas: model null (o Athion cai no provider sintético: resolve_provider_kind só lê ATHION_AUDIO_PROVIDER); model mlx_whisper como o Polyvox (asr.py:219)
+  - Motivo: smoke 2.2-E2E-001: com null o texto veio do SyntheticAudioProvider, não do Spark
+  - Caminho de volta: `git checkout 7dacfa5c8f -- data/scripts/athion/transcrever.py`
 
 #### Rastreabilidade 🧭
 
@@ -913,7 +952,7 @@ A preencher pelo `/athion:flow-test-design`.
 | Épico | Epic 2 — Legendas e edição por texto pelo Athion |
 | Requisitos | RF2, RF4, RF5, RF9; NFR1, NFR2, NFR3, NFR4, NFR8 |
 | Risco | R7 |
-| Change do OpenSpec | — |
+| Change do OpenSpec | `o-kdenlive-transcreve-pelo-athion` — ✅ arquivada em 2026-12-24 (`openspec/changes/archive/2026-12-24-o-kdenlive-transcreve-pelo-athion/`) |
 | Card no board | `_bmad-output/planning-artifacts/epics-motor-athion.md · Epic 2 · Story 2.2` |
 | Card no WB | #2804 · `01a2a4a9-9b5a-7411-bb57-8ed1dd00fb2e` (quadro `01a12cdf-b9ab-7390-9179-f02984fc5eac`, Projetos Dashboard) |
 
@@ -962,7 +1001,12 @@ trecho do tamanho da frase — o leitor aceita isso sem mudança, e o corte pass
 
 #### Cenários de teste 🧪
 
-A preencher pelo `/athion:flow-test-design`.
+De `_bmad-output/test-artifacts/test-design-epic-2.md` (rastreio completo lá; cada um aponta a RN ou o critério de origem).
+
+- **P0:** 2.3-UNIT-001 (`[a>b]` + `[a>b]frase`, um trecho por frase); 2.3-UNIT-003 (token-sentinela).
+- **P1:** 2.3-UNIT-002 (falha sem texto parcial); 2.3-INT-001 (a saída passa num leitor que imita `slotProcessWhisperSpeech`).
+- **P2:** 2.3-MAN-001 (corte por frase e zona, no Kdenlive compilado).
+- **Risco:** TECH-3, TECH-4/R5.
 
 #### Onde mexer 🔧
 
@@ -988,7 +1032,7 @@ A preencher pelo `/athion:flow-test-design`.
 | Épico | Epic 2 — Legendas e edição por texto pelo Athion |
 | Requisitos | RF3, RF4, RF5, RF9; NFR3, NFR8, NFR9 |
 | Risco | R5 |
-| Change do OpenSpec | — |
+| Change do OpenSpec | `o-kdenlive-transcreve-pelo-athion` — ✅ arquivada em 2026-12-24 (`openspec/changes/archive/2026-12-24-o-kdenlive-transcreve-pelo-athion/`) |
 | Card no board | `_bmad-output/planning-artifacts/epics-motor-athion.md · Epic 2 · Story 2.3` |
 | Card no WB | #2805 · `01a2a4a9-9eb0-73ec-865c-e994c8b48dd8` (quadro `01a12cdf-b9ab-7390-9179-f02984fc5eac`, Projetos Dashboard) |
 

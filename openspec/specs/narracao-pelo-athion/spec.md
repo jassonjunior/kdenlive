@@ -5,14 +5,14 @@ TBD - created by archiving change o-kdenlive-narra-pelo-athion. Update Purpose a
 ## Requirements
 ### Requirement: Narração pelo job do Bin
 O `narrar.py` SHALL receber `<source> <output> <texto> <voz>` do job (`{source} {output} {param2} {param1}`), ler o texto de `{param2}`, registrar o perfil
-`kdenlive` no Athion (habilidades `narrate`) e pedir `narrate` com `voice_id = {param1}`; SHALL ler cada artefato `audio`,
+`kdenlive` no Athion (habilidades `narrate` e `transcribe` — o mesmo perfil serve ao motor de transcrição do Épico 2) e pedir `narrate` com `voice_id = {param1}`; SHALL ler cada artefato `audio`,
 liberá-lo no Athion e juntar os pedaços na ordem do `indice` num único WAV em `{output}`, saindo com 0. Em qualquer
 falha SHALL sair com código ≠ 0, escrever a mensagem em stderr e não deixar `{output}`.
 
 #### Scenario: Narração com uma voz do Polyvox
 - **GIVEN** o Athion com a política `kdenlive` (`vozes_de: [polyvox]`), o token no cofre e um arquivo com um parágrafo
 - **WHEN** o job roda `narrar.py <clipe> <saida.wav> <texto.txt> fernando`
-- **THEN** `<saida.wav>` é um WAV com todos os pedaços, o perfil `kdenlive` foi registrado com `narrate`, e cada artefato foi lido e liberado
+- **THEN** `<saida.wav>` é um WAV com todos os pedaços, o perfil `kdenlive` foi registrado com `narrate` e `transcribe`, e cada artefato foi lido e liberado
 - **AND** o pedido foi feito com o token do `kdenlive`
 
 #### Scenario: Pedaços na ordem do índice
