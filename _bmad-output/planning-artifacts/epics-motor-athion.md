@@ -490,6 +490,10 @@ Do `_bmad-output/test-artifacts/test-design-epic-1-story-1.1.md` (24/12/2026). S
   - Alternativas descartadas: o dono adiciona à mão; o job pede ao Athion; sem reserva no Mac mexendo no Athion
   - Motivo: resposta do dono: 'faça o kdenlive usar a mesma receita do polyvox' e 'não vamos usar o omlx'
   - Caminho de volta: `git checkout 42d8b540be -- _bmad-output/planning-artifacts/epics-motor-athion.md openspec/changes/o-kdenlive-narra-pelo-athion data/scripts`
+- **D9 — merge com o dono** (24/12/2026)
+  - Alternativas descartadas: merge pelo agente; merge com o dono
+  - Motivo: a mudança mexe em credencial (token no Keychain) e grava na configuração do usuário (clipjobsettings.rc) — critério da fase Entregar
+  - Caminho de volta: `comando: gh pr close 1 --repo jassonjunior/kdenlive`
 
 #### Rastreabilidade 🧭
 
