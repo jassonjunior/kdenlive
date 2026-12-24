@@ -12,8 +12,8 @@
 #include "kdenlivesettings.h"
 #include "mainwindow.h"
 #include "monitor/monitor.h"
-#include "pythoninterfaces/speechtotextvosk.h"
-#include "pythoninterfaces/speechtotextwhisper.h"
+#include "pythoninterfaces/speechtotextathion.h"
+#include "pythoninterfaces/speechtotextfactory.h"
 #include "timeline2/view/timelinecontroller.h"
 #include "timeline2/view/timelinewidget.h"
 #include <profiles/profilemodel.hpp>
@@ -676,7 +676,8 @@ TextBasedEdit::TextBasedEdit(QWidget *parent)
     connect(menu, &QMenu::aboutToShow, this, [this]() {
         m_translateAction->setChecked(KdenliveSettings::whisperTranslate());
         // Whisper turbo model does not handle translation
-        m_translateAction->setEnabled(KdenliveSettings::speechEngine() == QLatin1String("whisper") &&
+        // Translation is Whisper only (with Athion it is Epic 3)
+        m_translateAction->setEnabled(m_stt && m_stt->engineType() == SpeechToTextEngine::EngineWhisper &&
                                       KdenliveSettings::whisperModel() != QLatin1String("turbo"));
     });
 
@@ -739,24 +740,37 @@ TextBasedEdit::TextBasedEdit(QWidget *parent)
         }
     });
     connect(pCore.get(), &Core::speechModelUpdate, this, [&](SpeechToTextEngine::EngineType engine, const QStringList &models) {
-        if (engine == SpeechToTextEngine::EngineWhisper) {
-            if (KdenliveSettings::speechEngine() == QLatin1String("whisper")) {
-                buildWhisperModelsList(models);
-            }
+        if (engine != SpeechToTextEngine::fromSetting(KdenliveSettings::speechEngine())) {
             return;
         }
-        if (engine == SpeechToTextEngine::EngineVosk && KdenliveSettings::speechEngine() == QLatin1String("vosk")) {
+        switch (engine) {
+        case SpeechToTextEngine::EngineWhisper:
+        case SpeechToTextEngine::EngineAthion:
+            buildWhisperModelsList(models);
+            break;
+        case SpeechToTextEngine::EngineVosk:
             buildVoskModelsList(models);
+            break;
+        case SpeechToTextEngine::EngineNone:
+            break;
         }
     });
     connect(m_modelsMenu, &QMenu::triggered, this, [this](QAction *a) {
-        if (KdenliveSettings::speechEngine() == QLatin1String("whisper")) {
+        switch (SpeechToTextEngine::fromSetting(KdenliveSettings::speechEngine())) {
+        case SpeechToTextEngine::EngineWhisper: {
             const QString modelName = a->data().toString();
             language_box->setEnabled(!modelName.endsWith(QLatin1String(".en")));
             KdenliveSettings::setWhisperModel(modelName);
             m_translateAction->setEnabled(modelName != QLatin1String("turbo"));
-        } else {
+            break;
+        }
+        case SpeechToTextEngine::EngineVosk:
             KdenliveSettings::setVosk_text_model(a->data().toString());
+            break;
+        case SpeechToTextEngine::EngineAthion:
+        case SpeechToTextEngine::EngineNone:
+            // A single model, the Spark recipe: nothing to store
+            break;
         }
     });
     info_message->hide();
@@ -935,11 +949,13 @@ void TextBasedEdit::applyFontSize()
 void TextBasedEdit::updateEngine()
 {
     delete m_stt;
-    if (KdenliveSettings::speechEngine() == QLatin1String("whisper")) {
-        m_stt = new SpeechToTextWhisper(this);
+    m_stt = createSpeechToText(SpeechToTextEngine::fromSetting(KdenliveSettings::speechEngine()), this);
+    switch (m_stt->engineType()) {
+    case SpeechToTextEngine::EngineWhisper:
+    case SpeechToTextEngine::EngineAthion: {
+        const bool athion = m_stt->engineType() == SpeechToTextEngine::EngineAthion;
         m_modelsMenu->clear();
-        const QStringList whisperModels = m_stt->getInstalledModels();
-        buildWhisperModelsList(whisperModels);
+        buildWhisperModelsList(m_stt->getInstalledModels());
         language_box->clear();
         QMap<QString, QString> languages = m_stt->speechLanguages();
         QMapIterator<QString, QString> j(languages);
@@ -947,18 +963,20 @@ void TextBasedEdit::updateEngine()
             j.next();
             language_box->addItem(j.key(), j.value());
         }
-        int ix = language_box->findData(KdenliveSettings::whisperLanguage());
+        // Athion keeps an ISO 639-1 code (D11) in its own key, Whisper keeps a name
+        int ix = language_box->findData(athion ? KdenliveSettings::athionLanguage() : KdenliveSettings::whisperLanguage());
         if (ix > -1) {
             language_box->setCurrentIndex(ix);
         }
-        language_box->setEnabled(!KdenliveSettings::whisperModel().endsWith(QLatin1String(".en")));
+        language_box->setEnabled(athion || !KdenliveSettings::whisperModel().endsWith(QLatin1String(".en")));
         language_box->setVisible(true);
-    } else {
-        // VOSK
+        break;
+    }
+    case SpeechToTextEngine::EngineVosk:
+    case SpeechToTextEngine::EngineNone:
         language_box->setVisible(false);
-        m_stt = new SpeechToTextVosk(this);
-        const QStringList voskModels = m_stt->getInstalledModels();
-        buildVoskModelsList(voskModels);
+        buildVoskModelsList(m_stt->getInstalledModels());
+        break;
     }
 }
 
@@ -1071,11 +1089,23 @@ void TextBasedEdit::startRecognition()
     m_errorString.clear();
     m_visualEditor->cleanup();
     // m_visualEditor->insertHtml(QStringLiteral("<body>"));
-    m_stt->checkDependencies(false);
+    if (m_stt->engineType() != SpeechToTextEngine::EngineAthion) {
+        // The athion-venv has no requirements file to check
+        m_stt->checkDependencies(false);
+    }
     QString modelDirectory;
     QString language;
     QString modelName;
-    if (KdenliveSettings::speechEngine() == QLatin1String("whisper")) {
+    const bool athion = m_stt->engineType() == SpeechToTextEngine::EngineAthion;
+    if (athion) {
+        // Athion engine: the athion-venv of instalar_job.py, no local model
+        if (!m_stt->checkSetup()) {
+            showMessage(SpeechToTextAthion::setupHint(), KMessageWidget::Warning, m_speechConfig);
+            return;
+        }
+        language = language_box->currentData().toString().simplified();
+        KdenliveSettings::setAthionLanguage(language);
+    } else if (m_stt->engineType() == SpeechToTextEngine::EngineWhisper) {
         // Whisper engine
         if (!KdenliveSettings::speech_system_python() && (!m_stt->checkSetup() || !m_stt->missingDependencies({QStringLiteral("openai-whisper")}).isEmpty())) {
             showMessage(i18n("Please configure speech to text."), KMessageWidget::Warning, m_speechConfig);
@@ -1157,8 +1187,8 @@ void TextBasedEdit::startRecognition()
         return;
     }
     clipNameLabel->setText(clipName);
-    if (clip->clipType() == ClipType::Playlist) {
-        // We need to extract audio first
+    if (clip->clipType() == ClipType::Playlist || athion) {
+        // We need to extract audio first (Athion uploads a WAV, cut to the zone by melt)
         m_playlistWav.remove();
         m_playlistWav.setFileTemplate(QDir::temp().absoluteFilePath(QStringLiteral("kdenlive-XXXXXX.wav")));
         if (!m_playlistWav.open()) {
@@ -1192,7 +1222,23 @@ void TextBasedEdit::startRecognition()
                             });
                     qDebug() << "::: STARTING SPEECH: " << modelDirectory << " / " << modelName << " / " << language;
                     QStringList args;
-                    if (KdenliveSettings::speechEngine() == QLatin1String("whisper")) {
+                    if (m_stt->engineType() == SpeechToTextEngine::EngineAthion) {
+                        // Athion: the whole text comes at once on success; read it when the job ends
+                        disconnect(m_speechJob.get(), &QProcess::readyReadStandardOutput, this, &TextBasedEdit::slotProcessSpeech);
+                        disconnect(m_speechJob.get(), static_cast<void (QProcess::*)(int, QProcess::ExitStatus)>(&QProcess::finished), this, nullptr);
+                        connect(m_speechJob.get(), static_cast<void (QProcess::*)(int, QProcess::ExitStatus)>(&QProcess::finished), this,
+                                [this](int code, QProcess::ExitStatus status) {
+                                    if (code == 0 && status == QProcess::NormalExit) {
+                                        slotProcessWhisperSpeech();
+                                    }
+                                    m_playlistWav.remove();
+                                    slotProcessSpeechStatus(code, status);
+                                });
+                        args = {m_stt->speechScript(), m_playlistWav.fileName(), QStringLiteral("address=%1").arg(KdenliveSettings::athionAddress())};
+                        if (!language.isEmpty()) {
+                            args << QStringLiteral("language=%1").arg(language);
+                        }
+                    } else if (m_stt->engineType() == SpeechToTextEngine::EngineWhisper) {
                         // Whisper
                         connect(m_speechJob.get(), &QProcess::readyReadStandardOutput, this, &TextBasedEdit::slotProcessWhisperSpeech);
                         args = {m_stt->speechScript(),
@@ -1241,9 +1287,16 @@ void TextBasedEdit::startRecognition()
             int percent = saveData.section(QLatin1Char(' '), 0, 0).toInt();
             speech_progress->setValue(percent);
         });
-        m_tCodeJob->start(KdenliveSettings::meltpath(),
-                          {QStringLiteral("-progress"), m_sourceUrl, QStringLiteral("-consumer"), QStringLiteral("avformat:%1").arg(m_playlistWav.fileName()),
-                           QStringLiteral("vn=1"), QStringLiteral("ar=16000")});
+        QStringList meltArgs = {QStringLiteral("-progress"), m_sourceUrl};
+        if (athion && endPos > 0) {
+            // Only the zone: the timings come back relative to it, m_clipOffset puts them back on the clip
+            const int zoneIn = m_lastPosition;
+            const int zoneOut = zoneIn + GenTime(m_clipDuration).frames(pCore->getCurrentFps());
+            meltArgs << QStringLiteral("in=%1").arg(zoneIn) << QStringLiteral("out=%1").arg(zoneOut);
+        }
+        meltArgs << QStringLiteral("-consumer") << QStringLiteral("avformat:%1").arg(m_playlistWav.fileName()) << QStringLiteral("vn=1")
+                 << QStringLiteral("ar=16000");
+        m_tCodeJob->start(KdenliveSettings::meltpath(), meltArgs);
         speech_progress->setValue(0);
         frame_progress->setVisible(true);
     } else {
@@ -1254,7 +1307,7 @@ void TextBasedEdit::startRecognition()
                 &TextBasedEdit::slotProcessSpeechStatus);
         button_insert->setEnabled(false);
         QStringList args;
-        if (KdenliveSettings::speechEngine() == QLatin1String("whisper")) {
+        if (m_stt->engineType() == SpeechToTextEngine::EngineWhisper) {
             // Whisper
             args = {
                 m_stt->speechScript(),
@@ -1302,7 +1355,10 @@ void TextBasedEdit::slotProcessSpeechStatus(int, QProcess::ExitStatus status)
         showMessage(i18n("Speech recognition aborted."), KMessageWidget::Warning, m_errorString.isEmpty() ? nullptr : m_logAction);
     } else if (m_visualEditor->toPlainText().isEmpty()) {
         enableEditActions(false);
-        if (m_errorString.contains(QStringLiteral("ModuleNotFoundError"))) {
+        if (m_stt->engineType() == SpeechToTextEngine::EngineAthion && !m_errorString.simplified().isEmpty()) {
+            // The Athion scripts write one readable line on stderr, without the token
+            showMessage(m_errorString.simplified(), KMessageWidget::Warning, m_speechConfig);
+        } else if (m_errorString.contains(QStringLiteral("ModuleNotFoundError"))) {
             showMessage(i18n("Error, please check the speech to text configuration."), KMessageWidget::Warning, m_speechConfig);
         } else {
             showMessage(i18n("No speech detected."), KMessageWidget::Information, m_errorString.isEmpty() ? nullptr : m_logAction);
@@ -1310,7 +1366,7 @@ void TextBasedEdit::slotProcessSpeechStatus(int, QProcess::ExitStatus status)
     } else {
         enableEditActions(true);
         // Last empty object - no speech detected
-        if (KdenliveSettings::speechEngine() != QLatin1String("whisper")) {
+        if (m_stt->engineType() == SpeechToTextEngine::EngineVosk) {
             // VOSK
             GenTime silenceStart(m_lastPosition + 1, pCore->getCurrentFps());
             if (silenceStart.seconds() < m_clipDuration + m_clipOffset) {
@@ -1326,7 +1382,12 @@ void TextBasedEdit::slotProcessSpeechStatus(int, QProcess::ExitStatus status)
             }
         }
 
-        showMessage(i18n("Speech recognition finished."), KMessageWidget::Positive);
+        if (m_stt->engineType() == SpeechToTextEngine::EngineAthion) {
+            // No word timings from the Spark Whisper (NFR9): say it once per transcription
+            showMessage(i18n("Speech recognition finished. With the Athion engine, the text is cut by sentence."), KMessageWidget::Positive);
+        } else {
+            showMessage(i18n("Speech recognition finished."), KMessageWidget::Positive);
+        }
         // Store speech analysis in clip properties
         std::shared_ptr<AbstractProjectItem> clip = pCore->projectItemModel()->getItemByBinId(m_binId);
         if (clip) {
@@ -1352,7 +1413,7 @@ void TextBasedEdit::slotProcessSpeechStatus(int, QProcess::ExitStatus status)
 void TextBasedEdit::slotProcessSpeechError()
 {
     const QString log = QString::fromUtf8(m_speechJob->readAllStandardError());
-    if (KdenliveSettings::speechEngine() == QLatin1String("whisper")) {
+    if (m_stt->engineType() == SpeechToTextEngine::EngineWhisper) {
         if (log.contains(QStringLiteral("%|"))) {
             int prog = log.section(QLatin1Char('%'), 0, 0).toInt();
             speech_progress->setValue(prog);
