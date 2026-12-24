@@ -1,0 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Jasson Junior
+# SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-KDE-Accepted-GPL
+# O venv próprio do job do Athion (Python >= 3.12) — o instalar_job.py instala isto com o uv.
+# D6: o athion-client vem do checkout local do WB-Athion (a tag athion-client-v0.4.1 não tem o contrato V2).
+# Caminho relativo a esta pasta (data/scripts/athion):
+../../../../WB-Athion/Athion/packages/athion-client

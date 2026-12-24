@@ -5,6 +5,17 @@ add_subdirectory(automask)
 add_subdirectory(vosk)
 add_subdirectory(whisper)
 
+# O job Narração (Athion) — Story 1.1 (os testes ficam fora da instalação)
+INSTALL(FILES
+    athion/cliente.py
+    athion/narrar.py
+    athion/gravar_token.py
+    athion/instalar_job.py
+    athion/perfil_athion.json
+    athion/requirements.txt
+
+DESTINATION ${KDE_INSTALL_DATADIR}${DATA_INSTALL_PREFIX}/scripts/athion)
+
 INSTALL(FILES 
     checkpackages.py
     otiointerface.py
