@@ -200,6 +200,10 @@ responde. O corte da edição por texto é por frase (NFR9).
   - Alternativas descartadas: 8010 do gateway; 8000 do texto original
   - Motivo: D2 do dono (usar o que os outros satélites usam = gateway 8010); o RF6/RN3 com 8000 contradizia a 1.1
   - Caminho de volta: `git checkout 7dacfa5c8f -- _bmad-output/planning-artifacts/epics-motor-athion.md`
+- **D15 — merge com o dono: o PR #2 fica aberto** (24/12/2026)
+  - Alternativas descartadas: merge pelo agente; merge com o dono
+  - Motivo: as telas (2.1-MAN-*, 2.2-MAN-001, 2.3-MAN-001) só o dono confere, o athion-venv real precisa do instalar_job.py de novo, e a change lê o token do Keychain (credencial): na dúvida, do dono
+  - Caminho de volta: `comando: gh pr close 2 --repo jassonjunior/kdenlive`
 
 ### Epic 3: Tradução de legendas por LLM, pelo Athion
 O usuário traduz as legendas geradas para outro idioma por um LLM pedido ao Athion, como alternativa ao Seamless
