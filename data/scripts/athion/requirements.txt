@@ -4,3 +4,5 @@
 # D6: o athion-client vem do checkout local do WB-Athion (a tag athion-client-v0.4.1 não tem o contrato V2).
 # Caminho relativo a esta pasta (data/scripts/athion):
 ../../../../WB-Athion/Athion/packages/athion-client
+# Épico 2: o .srt das legendas pelo Athion (o mesmo pacote que o whispertosrt.py usa)
+srt

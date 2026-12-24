@@ -15,7 +15,7 @@ def test_endereco_do_gateway_e_o_da_casa():
 
 def test_o_perfil_versionado_e_o_do_kdenlive():
     perfil = json.loads(cliente.PERFIL.read_text(encoding="utf-8"))
-    assert perfil["perfil"] == "kdenlive" and perfil["habilidades"] == ["narrate"] and perfil["demandas"]
+    assert perfil["perfil"] == "kdenlive" and perfil["habilidades"] == ["narrate", "transcribe"] and perfil["demandas"]
 
 
 def test_cofre_em_memoria():

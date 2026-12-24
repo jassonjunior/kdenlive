@@ -35,7 +35,9 @@ class AthionFalso:
     """O roteiro de um Athion: os pedaços que a narração entrega e o que ela faz de errado (recusa, erro no meio)."""
 
     def __init__(self, pedacos=None, *, recusa=None, recusa_no_perfil=None, erro_no_meio=None, sem_fim=False,
-                 estados_da_voz=None, vozes=None, recusa_no_spark=None):
+                 estados_da_voz=None, vozes=None, recusa_no_spark=None, faixa=("2.0", "2.5"), recusa_nas_vozes=None,
+                 segmentos=None, progressos=(50,), erro_na_transcricao=None, recusa_na_transcricao=None,
+                 sem_verbose=False):
         #: [(indice, bytes)] na ordem em que o Athion entrega
         self.pedacos = pedacos if pedacos is not None else [(0, wav(amostra=1)), (1, wav(amostra=2))]
         self.recusa = recusa                    # (status, codigo, motivo) no pedido da narração
@@ -48,6 +50,17 @@ class AthionFalso:
             {"id": "fernando", "nome": "Fernando", "tipo": "clone", "criada_em": "2026-12-23T04:30:11+00:00", "dono": "polyvox"},
             {"id": "thanos-2", "nome": "Thanos", "tipo": "clone", "criada_em": "2026-12-23T16:15:45+00:00", "dono": "polyvox"}]
         self.recusa_no_spark = recusa_no_spark
+        self.faixa = faixa                      # (min, max) do /health; None = gateway só V1
+        self.recusa_nas_vozes = recusa_nas_vozes
+        #: o `verbose_json` da transcrição (`segments`) e o que o `transcribe` faz de errado
+        self.segmentos = segmentos if segmentos is not None else [
+            {"start": 1.5, "end": 3.0, "text": "mundo"}, {"start": 0.0, "end": 1.5, "text": " Olá "},
+            {"start": 3.0, "end": 3.0, "text": " "}]
+        self.progressos = list(progressos)
+        self.erro_na_transcricao = erro_na_transcricao
+        self.recusa_na_transcricao = recusa_na_transcricao
+        self.sem_verbose = sem_verbose
+        self.enviados: list[dict] = []          # uploads de artefato: tipo, conversa, tamanho
         self.pedidos: list[dict] = []           # o que chegou: metodo, caminho, cabecalhos, corpo
         self.liberados: list[str] = []
 
@@ -60,16 +73,25 @@ class AthionFalso:
                 st, cod, mot = self.recusa_no_perfil
                 return st, "application/json", json.dumps({"codigo": cod, "motivo": mot}).encode()
             return 200, "application/json", json.dumps({"versao": 1, "hash": "h"}).encode()
-        if caminho.startswith("/v2/spark/receitas/omnivoice"):
+        if metodo == "GET" and caminho == "/health":
+            corpo = {"status": "ok"}
+            if self.faixa:
+                corpo["contrato_v2"] = {"min": self.faixa[0], "max": self.faixa[1]}
+            return 200, "application/json", json.dumps(corpo).encode()
+        if caminho.startswith("/v2/spark/receitas/"):
+            receita = caminho.split("/")[4]
             if self.recusa_no_spark:
                 st, cod, mot = self.recusa_no_spark
                 return st, "application/json", json.dumps({"codigo": cod, "motivo": mot}).encode()
             estado = self.estados_da_voz.pop(0) if len(self.estados_da_voz) > 1 else self.estados_da_voz[0]
-            corpo = {"id": "omnivoice", "tarefa": "voz", "dono": "kdenlive", "nome": "omnivoice-observatory",
-                     "rota": "/omnivoice-observatory/v1", "estado": estado,
+            corpo = {"id": receita, "tarefa": "voz" if receita == "omnivoice" else "transcricao", "dono": "kdenlive",
+                     "nome": f"{receita}-observatory", "rota": f"/{receita}-observatory/v1", "estado": estado,
                      "motivo": "sem memória" if estado == "erro" else None}
             return (202 if metodo == "POST" else 200), "application/json", json.dumps(corpo).encode()
         if metodo == "GET" and caminho == "/v2/vozes":
+            if self.recusa_nas_vozes:
+                st, cod, mot = self.recusa_nas_vozes
+                return st, "application/json", json.dumps({"codigo": cod, "motivo": mot}).encode()
             return 200, "application/json", json.dumps({"vozes": self.vozes}).encode()
         if metodo == "POST" and caminho == "/v2/habilidades/narrate":
             if self.recusa:
@@ -88,8 +110,29 @@ class AthionFalso:
                 if not self.sem_fim:
                     eventos.append({"tipo": "fim", "artefatos": []})
             return 200, "text/event-stream", [f"data: {json.dumps(e)}" for e in eventos]
+        if metodo == "POST" and caminho == "/v2/artefatos":
+            ident = f"up{len(self.enviados)}"
+            self.enviados.append({"id": ident, "tamanho": len(corpo)})
+            return 200, "application/json", json.dumps({"id": ident, "uri": f"athion://artefato/{ident}",
+                                                        "conversa": "c", "expira_em": "2026-12-25T00:00:00Z"}).encode()
+        if metodo == "POST" and caminho == "/v2/habilidades/transcribe":
+            if self.recusa_na_transcricao:
+                st, cod, mot = self.recusa_na_transcricao
+                return st, "application/json", json.dumps({"codigo": cod, "motivo": mot}).encode()
+            eventos = [{"tipo": "trabalho", "id": "t2"}]
+            eventos += [{"tipo": "progresso", "percentual": p} for p in self.progressos]
+            if self.erro_na_transcricao:
+                cod, mot = self.erro_na_transcricao
+                eventos.append({"tipo": "erro", "codigo": cod, "motivo": mot})
+            else:
+                artefatos = [] if self.sem_verbose else [{"id": "vj", "uri": "athion://artefato/vj",
+                                                          "mime": "application/json"}]
+                eventos.append({"tipo": "fim", "artefatos": artefatos})
+            return 200, "text/event-stream", [f"data: {json.dumps(e)}" for e in eventos]
         if caminho.startswith("/v2/artefatos/"):
             ident = caminho.rsplit("/", 1)[1]
+            if metodo == "GET" and ident == "vj":
+                return 200, "application/json", json.dumps({"text": "x", "segments": self.segmentos}).encode()
             if metodo == "GET":
                 for indice, dados in self.pedacos:
                     if f"a{indice}" == ident:

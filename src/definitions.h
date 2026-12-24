@@ -205,8 +205,13 @@ namespace SpeechToTextEngine {
 Q_NAMESPACE
 QML_ELEMENT
 
-enum EngineType { EngineNone = 0, EngineVosk, EngineWhisper };
+enum EngineType { EngineNone = 0, EngineVosk, EngineWhisper, EngineAthion };
 Q_ENUM_NS(EngineType)
+/** @brief The engine stored in the speechEngine setting ("vosk", "whisper" or "athion").
+ *  Empty is Vosk (the value older settings stored for it), an unknown value is Whisper, the kcfg default. */
+EngineType fromSetting(const QString &value);
+/** @brief The speechEngine setting value for an engine. */
+QString toSetting(EngineType engine);
 } // namespace SpeechToTextEngine
 
 namespace KeyframeType {
