@@ -10,6 +10,7 @@
 #include "mainwindow.h"
 #include "pythoninterfaces/dialogs/modeldownloadwidget.h"
 #include "pythoninterfaces/saminterface.h"
+#include "pythoninterfaces/speechtotextathion.h"
 #include "pythoninterfaces/speechtotextvosk.h"
 #include "pythoninterfaces/speechtotextwhisper.h"
 
@@ -25,6 +26,7 @@
 #include <QButtonGroup>
 #include <QMimeData>
 #include <QMimeDatabase>
+#include <QProcess>
 #include <QTimer>
 #include <QtConcurrent/QtConcurrentRun>
 
@@ -59,6 +61,7 @@ PluginsSettings::PluginsSettings(QWidget *parent)
     setupUi(this);
     m_sttVosk = new SpeechToTextVosk(this);
     m_sttWhisper = new SpeechToTextWhisper(this);
+    m_sttAthion = new SpeechToTextAthion(this);
     m_samInterface = new SamInterface(this);
     // Contextual help
     whisper_device_info->setContextualHelpText(i18n("CPU processing is very slow, GPU is recommended for faster processing"));
@@ -113,6 +116,7 @@ PluginsSettings::PluginsSettings(QWidget *parent)
     QButtonGroup *speechEngineSelection = new QButtonGroup(this);
     speechEngineSelection->addButton(engine_vosk);
     speechEngineSelection->addButton(engine_whisper);
+    speechEngineSelection->addButton(engine_athion);
     connect(speechEngineSelection, &QButtonGroup::buttonClicked, this, [this](QAbstractButton *button) {
         if (button == engine_vosk) {
             speech_stack->setCurrentIndex(0);
@@ -120,15 +124,28 @@ PluginsSettings::PluginsSettings(QWidget *parent)
         } else if (button == engine_whisper) {
             speech_stack->setCurrentIndex(1);
             m_sttWhisper->checkDependencies(false);
+        } else if (button == engine_athion) {
+            // No pip requirements to check: the athion-venv comes from instalar_job.py
+            speech_stack->setCurrentIndex(2);
         }
     });
-    if (KdenliveSettings::speechEngine() == QLatin1String("whisper")) {
-        engine_whisper->setChecked(true);
-        speech_stack->setCurrentIndex(1);
-    } else {
+    switch (SpeechToTextEngine::fromSetting(KdenliveSettings::speechEngine())) {
+    case SpeechToTextEngine::EngineAthion:
+        engine_athion->setChecked(true);
+        speech_stack->setCurrentIndex(2);
+        break;
+    case SpeechToTextEngine::EngineVosk:
         engine_vosk->setChecked(true);
         speech_stack->setCurrentIndex(0);
+        break;
+    case SpeechToTextEngine::EngineWhisper:
+    case SpeechToTextEngine::EngineNone:
+        engine_whisper->setChecked(true);
+        speech_stack->setCurrentIndex(1);
+        break;
     }
+    athion_info->hide();
+    connect(athion_test, &QPushButton::clicked, this, &PluginsSettings::testAthionConnection);
     // Python setup
     connect(m_sttWhisper, &SpeechToText::gotPythonSize, this, [this](const QString &label) {
         wr_venv_size->setText(label);
@@ -763,11 +780,48 @@ void PluginsSettings::slotCheckSttConfig()
     qApp->processEvents();
     if (engine_vosk->isChecked()) {
         m_sttVosk->checkDependencies(true);
+    } else if (engine_athion->isChecked()) {
+        testAthionConnection();
     } else {
         m_sttWhisper->checkDependencies(true);
     }
     // Leave button disabled for 3 seconds so that the user doesn't trigger it again while it is processing
     QTimer::singleShot(3000, this, [&]() { check_config->setEnabled(true); });
+}
+
+void PluginsSettings::testAthionConnection()
+{
+    if (m_athionTest && m_athionTest->state() != QProcess::NotRunning) {
+        return;
+    }
+    const QString python = m_sttAthion->venvPythonExecs().python;
+    const QString script = m_sttAthion->connectionScript();
+    if (python.isEmpty() || script.isEmpty()) {
+        athion_info->setMessageType(KMessageWidget::Warning);
+        athion_info->setText(SpeechToTextAthion::setupHint());
+        athion_info->animatedShow();
+        return;
+    }
+    delete m_athionTest;
+    m_athionTest = new QProcess(this);
+    athion_test->setEnabled(false);
+    athion_info->setMessageType(KMessageWidget::Information);
+    athion_info->setText(i18n("Testing the connection to Athion…"));
+    athion_info->animatedShow();
+    connect(m_athionTest, &QProcess::finished, this, [this](int exitCode, QProcess::ExitStatus status) {
+        athion_test->setEnabled(true);
+        // The script prints one line on stdout (ok or the reason), usage errors on stderr; never the token
+        QString line = QString::fromUtf8(m_athionTest->readAllStandardOutput()).simplified();
+        if (line.isEmpty()) {
+            line = QString::fromUtf8(m_athionTest->readAllStandardError()).simplified();
+        }
+        const bool ok = status == QProcess::NormalExit && exitCode == 0;
+        athion_info->setMessageType(ok ? KMessageWidget::Positive : KMessageWidget::Warning);
+        athion_info->setText(line.isEmpty() ? i18n("The connection test did not answer.") : line);
+        athion_info->animatedShow();
+    });
+    const QString address = kcfg_athionAddress->text().trimmed().isEmpty() ? KdenliveSettings::athionAddress() : kcfg_athionAddress->text().trimmed();
+    m_athionTest->start(python, {script, QStringLiteral("address=%1").arg(address)});
 }
 
 void PluginsSettings::doShowSpeechMessage(const QString &message, int messageType)
@@ -929,19 +983,25 @@ void PluginsSettings::setActiveTab(int index)
 void PluginsSettings::applySettings()
 {
     // Speech
+    SpeechToTextEngine::EngineType engine = SpeechToTextEngine::EngineVosk;
     switch (speech_stack->currentIndex()) {
     case 1:
-        if (KdenliveSettings::speechEngine() != QLatin1String("whisper")) {
-            KdenliveSettings::setSpeechEngine(QStringLiteral("whisper"));
-            Q_EMIT pCore->speechEngineChanged();
-        }
+        engine = SpeechToTextEngine::EngineWhisper;
+        break;
+    case 2:
+        engine = SpeechToTextEngine::EngineAthion;
         break;
     default:
-        if (!KdenliveSettings::speechEngine().isEmpty()) {
-            KdenliveSettings::setSpeechEngine(QString());
+        break;
+    }
+    // Stored by toSetting ("vosk", "whisper" or "athion"); an old empty value still reads as Vosk (D13)
+    const QString engineSetting = SpeechToTextEngine::toSetting(engine);
+    if (KdenliveSettings::speechEngine() != engineSetting) {
+        const bool changed = SpeechToTextEngine::fromSetting(KdenliveSettings::speechEngine()) != engine;
+        KdenliveSettings::setSpeechEngine(engineSetting);
+        if (changed) {
             Q_EMIT pCore->speechEngineChanged();
         }
-        break;
     }
     if (speech_system_python_path->text() != KdenliveSettings::speech_system_python_path()) {
         KdenliveSettings::setSpeech_system_python_path(speech_system_python_path->text());

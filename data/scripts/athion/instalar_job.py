@@ -135,9 +135,14 @@ def _uv(indicado: Optional[str]) -> Optional[str]:
 def preparar_venv(venv: Path, athion_client: str, uv: str) -> Path:
     """O venv >= 3.12 com o `athion-client` (reaproveitado se já existe). Devolve o python dele."""
     python = venv / "bin" / "python"
-    passos = [] if python.exists() else [[uv, "venv", "--python", ">=3.12", str(venv)]]
-    # --reinstall: o checkout local muda sem mudar a versão; rodar o instalador de novo traz o código atual
-    passos.append([uv, "pip", "install", "--reinstall-package", "athion-client", "--python", str(python), athion_client])
+    # --seed: o motor Athion do Kdenlive (Épico 2) aceita o venv só com o pip3 nele (`AbstractPythonInterface::checkSetup`)
+    passos = [] if python.exists() else [[uv, "venv", "--seed", "--python", ">=3.12", str(venv)]]
+    if python.exists() and not (venv / "bin" / "pip").exists():
+        passos.append([str(python), "-m", "ensurepip", "--default-pip"])   # venv de antes do Épico 2, sem pip
+    # --reinstall: o checkout local muda sem mudar a versão; rodar o instalador de novo traz o código atual.
+    # srt: o .srt das legendas pelo Athion (athiontosrt.py)
+    passos.append([uv, "pip", "install", "--reinstall-package", "athion-client", "--python", str(python), athion_client,
+                   "srt"])
     passos.append([str(python), "-c", "import athion.client.v2"])   # o V2 precisa estar lá (D6)
     # sem o venv de quem chamou: o python do job tem de achar o athion-client sozinho, como no Kdenlive
     limpo = {k: v for k, v in os.environ.items() if k not in ("VIRTUAL_ENV", "PYTHONPATH", "PYTHONHOME")}
@@ -145,6 +150,9 @@ def preparar_venv(venv: Path, athion_client: str, uv: str) -> Path:
         r = subprocess.run(passo, capture_output=True, text=True, env=limpo)
         if r.returncode != 0:
             raise RuntimeError(f"`{' '.join(passo[:3])}` falhou:\n{r.stderr.strip() or r.stdout.strip()}")
+    pip3 = venv / "bin" / "pip3"
+    if not pip3.exists() and (venv / "bin" / "pip").exists():
+        pip3.symlink_to("pip")   # o ensurepip não refaz o pip3 quando o pip já está lá
     return python
 
 

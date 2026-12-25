@@ -463,3 +463,29 @@ GenTime CommentedTime::endTime() const
 {
     return m_time + m_duration;
 }
+
+SpeechToTextEngine::EngineType SpeechToTextEngine::fromSetting(const QString &value)
+{
+    if (value == QLatin1String("athion")) {
+        return EngineAthion;
+    }
+    // Empty is what the Plugins settings stored for Vosk before the Athion engine (D13)
+    if (value == QLatin1String("vosk") || value.isEmpty()) {
+        return EngineVosk;
+    }
+    return EngineWhisper;
+}
+
+QString SpeechToTextEngine::toSetting(EngineType engine)
+{
+    switch (engine) {
+    case EngineAthion:
+        return QStringLiteral("athion");
+    case EngineVosk:
+        return QStringLiteral("vosk");
+    case EngineWhisper:
+    case EngineNone:
+        break;
+    }
+    return QStringLiteral("whisper");
+}

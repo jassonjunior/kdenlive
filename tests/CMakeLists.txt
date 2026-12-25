@@ -38,6 +38,7 @@ set(KdenliveTest_SOURCES
     selectionstatetest.cpp
     sequencetest.cpp
     snaptest.cpp
+    speechenginetest.cpp
     spacertest.cpp
     subtitlestest.cpp
     timelinepreviewtest.cpp

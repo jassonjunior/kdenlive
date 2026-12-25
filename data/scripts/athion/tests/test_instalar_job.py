@@ -180,11 +180,19 @@ def test_venv_proprio_com_o_athion_client(tmp_path, capsys):
     versao = subprocess.run([str(python), "-c", "import sys, athion.client.v2; print(sys.version_info[:2] >= (3, 12))"],
                             capture_output=True, text=True, check=True).stdout.strip()
     assert versao == "True"
+    # Épico 2: o motor Athion do Kdenlive confere o pip3 do venv (`AbstractPythonInterface::checkSetup`) e o .srt usa o srt
+    assert (venv / "bin" / "pip3").exists()
+    subprocess.run([str(python), "-c", "import srt"], check=True)
     assert entradas(rc.read_text(encoding="utf-8"))["Binary"] == str(python)
     # segunda rodada reaproveita o venv; a lista do Athion é lida pelo cliente no python do venv (sem token: falha clara)
     assert instalar_job.main(["--rc", str(rc), "--venv", str(venv), "--athion-client", str(CLIENTE_LOCAL)],
                              listar=lambda py: VOZES) == 0
     assert "pronto" in capsys.readouterr().out
+    # um venv antigo, sem pip3 (criado antes do Épico 2), ganha o pip3 na próxima rodada
+    (venv / "bin" / "pip3").unlink()
+    assert instalar_job.main(["--rc", str(rc), "--venv", str(venv), "--athion-client", str(CLIENTE_LOCAL)],
+                             listar=lambda py: VOZES) == 0
+    assert (venv / "bin" / "pip3").exists()
 
 
 def test_sem_vozes_nao_grava_o_job(tmp_path, capsys, monkeypatch):

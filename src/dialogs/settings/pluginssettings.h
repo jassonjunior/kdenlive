@@ -13,6 +13,8 @@
 #include <QWidget>
 
 class SamInterface;
+class SpeechToTextAthion;
+class QProcess;
 class PythonDependencyMessage;
 class KJob;
 
@@ -46,6 +48,9 @@ public:
 private:
     SpeechToText *m_sttVosk;
     SpeechToText *m_sttWhisper;
+    SpeechToTextAthion *m_sttAthion;
+    /** @brief The running "Test connection" of the Athion engine */
+    QProcess *m_athionTest{nullptr};
     PythonDependencyMessage *m_msgWhisper;
     PythonDependencyMessage *m_msgVosk;
     PythonDependencyMessage *m_pythonSamLabel;
@@ -71,6 +76,8 @@ private Q_SLOTS:
     void doShowSpeechMessage(const QString &message, int messageType);
     /** @brief Check required python dependencies for speech engine */
     void slotCheckSttConfig();
+    /** @brief Run testar_conexao.py in the athion-venv and show its line (asynchronous) */
+    void testAthionConnection();
     /** @brief Display the python job output */
     void showSpeechLog(const QString &jobData);
     void showSamLog(const QString &jobData);

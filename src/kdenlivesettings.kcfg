@@ -1675,8 +1675,16 @@
            <default></default>
        </entry>
        <entry name="speechEngine" type="String">
-           <label>Selected model for speech recognition (whisper or vosk)</label>
+           <label>Selected model for speech recognition (whisper, vosk or athion)</label>
            <default>whisper</default>
+       </entry>
+       <entry name="athionAddress" type="String">
+           <label>Address of the Athion gateway used by the Athion speech engine</label>
+           <default>http://127.0.0.1:8010</default>
+       </entry>
+       <entry name="athionLanguage" type="String">
+           <label>Language code (ISO 639-1) for the Athion speech engine, empty to detect</label>
+           <default></default>
        </entry>
    </group>
     <group name="Media Browser">

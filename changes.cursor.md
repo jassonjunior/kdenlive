@@ -129,3 +129,24 @@ gateway `127.0.0.1:8010`; prova pelo script + instalador, editor depois; o dono 
   `openspec/specs/narracao-pelo-athion/spec.md`. Epic 1 concluído (1.1 e 1.2).
 - Pendente manual do dono: 1.1-MAN-001 (ver o WAV no Bin com o Kdenlive instalado). Melhoria sugerida: o `{param1}`
   "file" do `CustomJobTask`.
+
+### 24/12/2026 — Epic 2: legendas e edição por texto pelo Athion (`o-kdenlive-transcreve-pelo-athion`)
+
+Modo autônomo (`/athion:flow-create-and-develop Epic 2 do Kdenlive`). Decisões: D10 (Kdenlive compilado pelo KDE Craft
+em `~/CraftRoot`), D11 (idioma em ISO 639-1), D12 (endereço padrão 8010), D13 (`speechEngine` vazio = Vosk, o valor que
+a tela gravava; desconhecido = Whisper), D14 (`transcribe` com `model: "mlx_whisper"`, o backend que o Athion manda ao
+Spark; `null` caía no provider sintético).
+
+- Build: `/private/tmp/.../scratchpad/build.sh` (Craft, `CMAKE_IGNORE_PREFIX_PATH=/usr/local`, e um `-I` só com o
+  `Imath` do Craft na frente do Imath 3.2 do Homebrew). Build em `~/CraftRoot/build-kdenlive-fork`.
+- ctest precisa de `CRAFT_ROOT=<raiz com lib/mlt -> ~/CraftRoot/plugins/mlt e share/mlt>` e do link
+  `build/tests/dataset`; 38 de 42 verdes; `effectstest`, `filetest`, `mixtest`, `titlertest` falham igual no master.
+- C++: `SpeechToTextEngine::fromSetting/toSetting` (`definitions.*`), `createSpeechToText`
+  (`pythoninterfaces/speechtotextfactory.*`), `SpeechToTextAthion` (venv `athion-venv`, sem recriar o venv, um modelo,
+  idiomas ISO), `athionAddress`/`athionLanguage` no kcfg; `SpeechDialog`, `TextBasedEdit` (WAV pelo melt com a zona,
+  leitura no fim, aviso "corte por frase") e Plugins (botão Athion, página com o endereço e "Testar conexão").
+- Python: `transcrever.py`, `athiontosrt.py`, `athiontotext.py`, `testar_conexao.py`; 106 testes, 97% de cobertura.
+- Smoke: `kdenlive --version` ok; `.srt` real do Spark; NFR4 = 10 min de áudio em 12 s.
+- Pendências do dono: rodar de novo `python3 data/scripts/athion/instalar_job.py` (o `athion-venv` real precisa do
+  `pip3` e do `srt`); conferir as telas (2.1-MAN-*, 2.2-MAN-001, 2.3-MAN-001). Melhoria sugerida no Athion: o
+  `transcribe` com `model` nulo usa `ATHION_AUDIO_PROVIDER` e ignora o `athion.yaml` (cai no sintético).

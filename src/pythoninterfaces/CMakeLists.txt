@@ -8,6 +8,8 @@ set(kdenlive_SRCS
   pythoninterfaces/speechtotext.cpp
   pythoninterfaces/speechtotextvosk.cpp
   pythoninterfaces/speechtotextwhisper.cpp
+  pythoninterfaces/speechtotextathion.cpp
+  pythoninterfaces/speechtotextfactory.cpp
   pythoninterfaces/abstractpythoninterface.cpp
   PARENT_SCOPE
 )

@@ -145,6 +145,23 @@ class CofreDoSistema:  # pragma: no cover — costura com o Keychain real; cober
             raise CofreIndisponivel(f"o Keychain recusou a gravação do token (status {status})")
 
 
+class UsoErrado(Exception):
+    """Argumentos fora do contrato do script (o Kdenlive só passa os que a spec lista): código de saída 2."""
+
+
+def ler_argumentos(argv: list[str], posicionais: int, chaves: set[str], padroes: dict[str, str]) -> tuple[list[str], dict]:
+    """`<pos1> … chave=valor …`, como os scripts do Whisper. O token nunca vem por argumento: `token=` é uso errado."""
+    if len(argv) < posicionais:
+        raise UsoErrado(f"faltam argumentos: são {posicionais} antes das opções")
+    opcoes = dict(padroes)
+    for arg in argv[posicionais:]:
+        chave, igual, valor = arg.partition("=")
+        if not igual or chave not in chaves:
+            raise UsoErrado(f"opção desconhecida: {chave}" if chave != "token" else "o token não vai por argumento")
+        opcoes[chave] = valor
+    return argv[:posicionais], opcoes
+
+
 def token_do(cofre: Any) -> str:
     token = cofre.ler()
     if not token:
@@ -169,22 +186,23 @@ def _chamar(gateway: str, token: str, funcao: Any) -> Any:
     raise FalhaDoAthion(mascarar(mensagem, token))
 
 
-def registrar_perfil(gateway: str, token: str, *, transporte: Any = None) -> None:
+def registrar_perfil(gateway: str, token: str, *, transporte: Any = None, contrato: str = CONTRATO) -> None:
     from athion.client import v2
 
     extra = {"transporte": transporte} if transporte is not None else {}
-    _chamar(gateway, token, lambda: v2.registrar_perfil(gateway, NOME_DO_PERFIL, PERFIL.read_bytes(), token, CONTRATO,
+    _chamar(gateway, token, lambda: v2.registrar_perfil(gateway, NOME_DO_PERFIL, PERFIL.read_bytes(), token, contrato,
                                                         **extra))
 
 
-def _pedir(gateway: str, token: str, metodo: str, caminho: str, *, transporte: Any = None) -> Any:
+def _pedir(gateway: str, token: str, metodo: str, caminho: str, *, transporte: Any = None,
+           contrato: str = CONTRATO) -> Any:
     """Uma chamada JSON ao Athion fora do que o `athion-client` cobre (`/v2/spark`, `/v2/vozes`), com o mesmo transporte,
     cabeçalhos e leitura de recusa do cliente (as funções internas dele — o mesmo repositório do dono)."""
     from athion.client import v2
 
     def chamar() -> Any:
         resposta = v2._enviar(metodo, gateway.rstrip("/") + caminho, espera=v2.SEGUNDOS_DO_REGISTRO,
-                              transporte=transporte, headers=v2._cabecalhos(token, CONTRATO))
+                              transporte=transporte, headers=v2._cabecalhos(token, contrato))
         if resposta.status_code >= 400:
             raise v2._recusa_ou_erro(resposta)
         try:
@@ -204,25 +222,30 @@ def vozes(gateway: str, token: str, *, transporte: Any = None) -> list[str]:
     return [v["id"] for v in lista if isinstance(v, dict) and isinstance(v.get("id"), str) and v["id"]]
 
 
-def ligar_a_voz(gateway: str, token: str, *, transporte: Any = None, prazo: float = PRAZO_DA_VOZ_S,
-                intervalo: float = INTERVALO_DA_VOZ_S, dormir: Any = time.sleep, relogio: Any = time.monotonic) -> str:
-    """Entra na receita de voz do Spark (sobe se não está no ar) e espera ela ficar no ar. Devolve o nome da instância.
-
-    Sem a voz no ar o pedido cairia no Mac (oMLX) — o dono não quer (D8): aqui vira falha."""
-    caminho = f"/v2/spark/receitas/{RECEITA_DA_VOZ}"
-    estado = _pedir(gateway, token, "POST", caminho + "/subir", transporte=transporte)
+def ligar_receita(gateway: str, token: str, receita: str, *, transporte: Any = None, prazo: float = PRAZO_DA_VOZ_S,
+                  intervalo: float = INTERVALO_DA_VOZ_S, dormir: Any = time.sleep, relogio: Any = time.monotonic,
+                  contrato: str = CONTRATO) -> str:
+    """Entra numa receita do Spark pelo Athion (sobe se não está no ar) e espera ela ficar no ar. Devolve o nome da
+    instância. Sem ela no ar o pedido cairia no Mac (oMLX) — o dono não quer (D8): aqui vira falha."""
+    caminho = f"/v2/spark/receitas/{receita}"
+    estado = _pedir(gateway, token, "POST", caminho + "/subir", transporte=transporte, contrato=contrato)
     inicio = relogio()
     while True:
         situacao = estado.get("estado") if isinstance(estado, dict) else None
         if situacao == "no_ar":
-            return str(estado.get("nome") or RECEITA_DA_VOZ)
+            return str(estado.get("nome") or receita)
         if situacao == "erro" or situacao is None:
             motivo = estado.get("motivo") if isinstance(estado, dict) else None
-            raise FalhaDoAthion(mascarar(f"a voz do Spark ({RECEITA_DA_VOZ}) não subiu: {motivo or situacao}", token))
+            raise FalhaDoAthion(mascarar(f"a receita do Spark ({receita}) não subiu: {motivo or situacao}", token))
         if relogio() - inicio >= prazo:
-            raise FalhaDoAthion(f"a voz do Spark ({RECEITA_DA_VOZ}) não ficou no ar em {prazo:g}s (está {situacao})")
+            raise FalhaDoAthion(f"a receita do Spark ({receita}) não ficou no ar em {prazo:g}s (está {situacao})")
         dormir(intervalo)
-        estado = _pedir(gateway, token, "GET", caminho, transporte=transporte)
+        estado = _pedir(gateway, token, "GET", caminho, transporte=transporte, contrato=contrato)
+
+
+def ligar_a_voz(gateway: str, token: str, **opcoes: Any) -> str:
+    """A voz do Spark (OmniVoice), a mesma receita do Polyvox (D8)."""
+    return ligar_receita(gateway, token, RECEITA_DA_VOZ, **opcoes)
 
 
 def narrar(gateway: str, token: str, voz: str, texto: str, *, transporte: Any = None,
